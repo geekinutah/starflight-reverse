@@ -105,13 +105,19 @@ test_extract: src/extract/test_extract.c src/extract/data.h extract1.o global1.o
 test-extract: test_extract
 	./test_extract
 
+test_extract2: src/extract/test_extract2.c extract2.o global2.o huffman2.o
+	$(CC) $(CFLAGS) -DSTARFLT2 src/extract/test_extract2.c -o test_extract2 extract2.o global2.o huffman2.o
+
+test-extract2: test_extract2
+	./test_extract2
+
 extractvessels1: src/extract/extractvessels.c src/emul/call.c src/emul/findword.c src/emul/callstack.c cpu.o src/disasOV/global.c src/emul/graphics.c src/emul/fract.c patch.o
 	$(CC) $(CFLAGS) -DSDL -DSTARFLT1 src/extract/extractvessels.c src/emul/call.c src/emul/findword.c src/emul/callstack.c cpu.o src/disasOV/global.c src/emul/graphics.c src/emul/fract.c patch.o -o extractvessels1 -lSDL2
 
 emulatecomm1: src/extract/emulatecomm.c src/emul/call.c src/emul/findword.c src/emul/callstack.c cpu.o src/disasOV/global.c src/emul/graphics.c src/emul/fract.c patch.o
 	$(CC) $(CFLAGS) -DSTARFLT1 src/extract/emulatecomm.c src/emul/call.c src/emul/findword.c src/emul/callstack.c cpu.o src/disasOV/global.c src/emul/graphics.c src/emul/fract.c patch.o -o emulatecomm1
 
-.PHONY: clean all test-extract
+.PHONY: clean all test-extract test-extract2
 
 clean:
 	rm -f *.o
@@ -122,6 +128,7 @@ clean:
 	rm -f extractinstance1
 	rm -f extractinstance2
 	rm -f test_extract
+	rm -f test_extract2
 	rm -f emulate
 	rm -f emulatesdl
 	rm -f extractplanets1
