@@ -126,7 +126,7 @@ void IterSibling(FILE *fp, FILE *fph, int iter, int first)
         {
             fprintf(fp, "    species=%2i flaredate=%4i x=%4i y=%4i orbitmask=0x%02x loggedmask=%i",
                 starb[a+0xa],
-                ((signed char)starb[a+0xb] + ((signed char)starb[a+0xc]<<8)),
+                (short)(starb[a+0xb] | (starb[a+0xc]<<8)),
                 starb[a+0xd] + (starb[a+0xe]<<8),
                 starb[a+0xf] + (starb[a+0x10]<<8),
                 starb[a+0x11],
