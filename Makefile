@@ -1,7 +1,7 @@
 CC = gcc
 CFLAGS = -O2 -Werror-implicit-function-declaration
 
-all: disasOV1 disasOV2 emulate emulatesdl extractplanets1 extractplanetsdata1 extractdata1 extractinstance1 extractinstance2 extractvessels1 emulatecomm1
+all: disasOV1 disasOV2 emulate emulatesdl extractplanets1 extractplanetsdata1 extractdata1 extractdata2 extractinstance1 extractinstance2 extractvessels1 emulatecomm1
 
 disasmX86.o: src/disasmX86/debugger.c
 	$(CC) $(CFLAGS) -c src/disasmX86/debugger.c -o disasmX86.o
@@ -72,6 +72,9 @@ graph2.o: src/disasOV/graph.c src/disasOV/graph.h
 extractdata1: src/extract/extractdata.c
 		$(CC) $(CFLAGS) -DSTARFLT1 src/extract/extractdata.c -o extractdata1
 
+extractdata2: src/extract/extractdata.c extract2.o global2.o huffman2.o
+	$(CC) $(CFLAGS) -DSTARFLT2 src/extract/extractdata.c -o extractdata2 extract2.o global2.o huffman2.o
+
 disasOV1: src/disasOV/disasOV.c disasmX86.o global1.o dictionary1.o extract1.o parser1.o cpu.o utils.o stack1.o postfix2infix1.o transpile2C1.o graph1.o huffman1.o
 	$(CC) $(CFLAGS) -DSTARFLT1 src/disasOV/disasOV.c -o disasOV1 disasmX86.o global1.o dictionary1.o extract1.o parser1.o cpu.o utils.o stack1.o postfix2infix1.o transpile2C1.o graph1.o  huffman1.o
 
@@ -102,21 +105,30 @@ test_extract: src/extract/test_extract.c src/extract/data.h extract1.o global1.o
 test-extract: test_extract
 	./test_extract
 
+test_extract2: src/extract/test_extract2.c extract2.o global2.o huffman2.o
+	$(CC) $(CFLAGS) -DSTARFLT2 src/extract/test_extract2.c -o test_extract2 extract2.o global2.o huffman2.o
+
+test-extract2: test_extract2
+	./test_extract2
+
 extractvessels1: src/extract/extractvessels.c src/emul/call.c src/emul/findword.c src/emul/callstack.c cpu.o src/disasOV/global.c src/emul/graphics.c src/emul/fract.c patch.o
 	$(CC) $(CFLAGS) -DSDL -DSTARFLT1 src/extract/extractvessels.c src/emul/call.c src/emul/findword.c src/emul/callstack.c cpu.o src/disasOV/global.c src/emul/graphics.c src/emul/fract.c patch.o -o extractvessels1 -lSDL2
 
 emulatecomm1: src/extract/emulatecomm.c src/emul/call.c src/emul/findword.c src/emul/callstack.c cpu.o src/disasOV/global.c src/emul/graphics.c src/emul/fract.c patch.o
 	$(CC) $(CFLAGS) -DSTARFLT1 src/extract/emulatecomm.c src/emul/call.c src/emul/findword.c src/emul/callstack.c cpu.o src/disasOV/global.c src/emul/graphics.c src/emul/fract.c patch.o -o emulatecomm1
 
-.PHONY: clean all test-extract
+.PHONY: clean all test-extract test-extract2
 
 clean:
 	rm -f *.o
 	rm -f disasOV1
 	rm -f disasOV2
+	rm -f extractdata1
+	rm -f extractdata2
 	rm -f extractinstance1
 	rm -f extractinstance2
 	rm -f test_extract
+	rm -f test_extract2
 	rm -f emulate
 	rm -f emulatesdl
 	rm -f extractplanets1

@@ -17,9 +17,11 @@ emulate
 emulatecomm1
 emulatesdl
 extractdata1
+extractdata2
 extractinstance1
 extractinstance2
 extractplanets1
 extractplanetsdata1
 extractvessels1
 test_extract
+test_extract2

@@ -26,6 +26,7 @@ void InitExtract();
 
 void LoadDir(FILE *fp);
 unsigned char* Extract(int diridx, int *size);
+unsigned char* ExtractRecord(int fileidx, int recordidx);
 unsigned short GetStartAddress(int diridx);
 DIRENTRY* GetDirByAddr(int startaddr);
 DIRENTRY* GetDirByIdx(int idx);

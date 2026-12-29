@@ -369,7 +369,7 @@ void ExtractCompounds(FILE *fp, int idx)
 
 // One field of a fixed-size data record. Offsets and sizes match the
 // LoadDataType declarations in the generated code.
-typedef enum { F_UINT, F_HEX, F_STRING, F_BYTES } FIELDKIND;
+typedef enum { F_UINT, F_HEX, F_STRING, F_CSTRING, F_BYTES, F_WORDS, F_SWORDS, F_PHRASE, F_HUFF } FIELDKIND;
 
 typedef struct
 {
@@ -384,6 +384,11 @@ typedef struct
 #define HEX(name, off, size) { name, off, size, F_HEX }
 #define STR(name, off, size) { name, off, size, F_STRING }
 #define BYTES(name, off, size) { name, off, size, F_BYTES }
+#define CSTR(name, off, size) { name, off, size, F_CSTRING } // length-prefixed
+#define WORDS(name, off, n) { name, off, (n)*2, F_WORDS }
+#define SWORDS(name, off, n) { name, off, (n)*2, F_SWORDS }
+#define PHRASE(name, off) { name, off, 3, F_PHRASE } // pointer to a STRING instance
+#define HUFF(name, off) { name, off, 3, F_HUFF } // pointer to a compressed STRING instance
 #define ENDFIELD { NULL, 0, 0, F_UINT }
 
 // Write `size` bytes as a valid C string literal, escaping quotes, backslashes,
@@ -424,8 +429,13 @@ void ExtractTable(FILE *fp, int idx, const char *type, const char *name, const D
         }
         switch(f->kind)
         {
-            case F_STRING: fprintf(fp, "  char *%s;", f->name); break;
+            case F_STRING:
+            case F_CSTRING:
+            case F_PHRASE:
+            case F_HUFF: fprintf(fp, "  char *%s;", f->name); break;
             case F_BYTES:  fprintf(fp, "  unsigned char %s[%i];", f->name, f->size); break;
+            case F_WORDS:
+            case F_SWORDS: fprintf(fp, "  int %s[%i];", f->name, f->size/2); break;
             default:       fprintf(fp, "  int %s;", f->name); break;
         }
         fprintf(fp, " // 0x%02x, %i byte%s\n", f->offset, f->size, f->size == 1 ? "" : "s");
@@ -444,6 +454,36 @@ void ExtractTable(FILE *fp, int idx, const char *type, const char *name, const D
             if (f->kind == F_STRING)
             {
                 WriteCString(fp, p, f->size);
+            } else if (f->kind == F_CSTRING)
+            {
+                WriteCString(fp, p+1, p[0] < f->size ? p[0] : f->size-1);
+            } else if (f->kind == F_PHRASE || f->kind == F_HUFF)
+            {
+                // 3-byte offset into STARB pointing at a STRING instance (class 0x30):
+                // 12-byte instance header (+0x09 class, +0x0b payload length), followed
+                // by either raw text (F_PHRASE) or [decoded_len, huffman_bits...] (F_HUFF).
+                int offset = p[0] | (p[1]<<8) | (p[2]<<16);
+                if (offset == 0 || offset + 12 > (int)sizeof(STARB) || STARB[offset+9] != 0x30 || offset + 12 + STARB[offset+11] > (int)sizeof(STARB))
+                {
+                    fprintf(fp, "\"\"");
+                } else if (f->kind == F_HUFF)
+                {
+                    int n = STARB[offset+12];
+                    WriteCString(fp, (unsigned char*)HuffmanDecodeToString((char*)&STARB[offset+13], n), n);
+                } else
+                {
+                    WriteCString(fp, &STARB[offset+12], STARB[offset+11]);
+                }
+            } else if (f->kind == F_WORDS || f->kind == F_SWORDS)
+            {
+                fputc('{', fp);
+                for(int j=0; j<f->size; j+=2)
+                {
+                    int v = p[j] | (p[j+1]<<8);
+                    if (f->kind == F_SWORDS) v = (short)v;
+                    fprintf(fp, j ? ", %i" : "%i", v);
+                }
+                fputc('}', fp);
             } else if (f->kind == F_BYTES)
             {
                 fputc('{', fp);
@@ -462,7 +502,9 @@ void ExtractTable(FILE *fp, int idx, const char *type, const char *name, const D
     fprintf(fp, "};\n\n");
 }
 
-// File 0x20 (PLANET): 22-byte planet-type templates indexed by planet species.
+// File 0x20 (PLANET): planet-type templates indexed by planet species.
+// Each record is 22 bytes in Starflight 1, or 23 bytes in Starflight 2
+// (which appends the `trader` index at 0x16 and repurposes 0x04/0x0b).
 void ExtractPlanets(FILE *fp, int idx)
 {
     static const DATAFIELD fields[] =
@@ -470,12 +512,20 @@ void ExtractPlanets(FILE *fp, int idx)
         U8("massclass", 0x00),
         U8("surftype", 0x01),
         U16("mass", 0x02),
+#ifdef STARFLT1
         U8("lseed", 0x04),
+#else
+        U8("ecosystem", 0x04), // index into ECOSYSTEM2
+#endif
         HEX("bioseed", 0x05, 2),
         HEX("tseed", 0x07, 2),
         U8("min", 0x09),
         U8("ancientruins", 0x0a),
+#ifdef STARFLT1
         U8("recentruins", 0x0b),
+#else
+        U8("leghkruins", 0x0b),
+#endif
         U8("element1", 0x0c),
         U8("element2", 0x0d),
         U8("element3", 0x0e),
@@ -485,6 +535,9 @@ void ExtractPlanets(FILE *fp, int idx)
         U8("atmodensity", 0x13),
         U8("narrowest", 0x14),
         U8("flattest", 0x15),
+#ifdef STARFLT2
+        U8("trader", 0x16), // index into TRADERS
+#endif
         ENDFIELD
     };
     ExtractTable(fp, idx, "PLANETENTRY", "planets", fields);
@@ -548,13 +601,17 @@ void ExtractEarthMap(FILE *fp, int idx)
 }
 
 // File 0x19 (VESSEL): ship-class templates (hull, armor, shields, weapons,
-// salvage minerals, and the 42-byte scan shape table at 0x1d).
+// salvage minerals, and in Starflight 1 a 42-byte scan shape table at 0x1d).
 void ExtractVessels(FILE *fp, int idx)
 {
     static const DATAFIELD fields[] =
     {
         U8("originator", 0x00),
+#ifdef STARFLT1
         HEX("image", 0x01, 3),
+#else
+        U8("image", 0x01),
+#endif
         U8("type", 0x04),
         U8("strength", 0x05),
         U8("mobility", 0x06),
@@ -571,16 +628,171 @@ void ExtractVessels(FILE *fp, int idx)
         U8("element1", 0x15),
         U8("element2", 0x16),
         U8("element3", 0x17),
+#ifdef STARFLT1
         U8("enduriumqty", 0x18),
+#else
+        U8("fuelqty", 0x18),
+#endif
         U8("element1qty", 0x19),
         U8("element2qty", 0x1a),
         U8("element3qty", 0x1b),
         U8("hasicon", 0x1c),
+#ifdef STARFLT1
         BYTES("scan", 0x1d, 0x2a),
+#endif
         ENDFIELD
     };
     ExtractTable(fp, idx, "VESSELENTRY", "vessels", fields);
 }
+
+#ifdef STARFLT2
+// Starflight 2 data tables. Directory indices and record layouts differ from
+// Starflight 1 (adding traders, creatures, ecosystems, trade maps, crew,
+// regions, and UI button sets). Field offsets match the LoadDataType
+// declarations in the Starflight 2 disassembly.
+void ExtractStarflt2Tables(FILE *fp)
+{
+    static const DATAFIELD elements[] =
+    {
+        STR("name", 0x00, 0x10),
+        U16("value", 0x10),
+        U8("use", 0x16),
+        ENDFIELD
+    };
+    static const DATAFIELD artifacts[] =
+    {
+        STR("name", 0x00, 0x18),
+        U8("text", 0x18),
+        U16("volume", 0x19),
+        U16("value", 0x1b),
+        U8("analyze", 0x1d),
+        U8("kind", 0x1e), // 1 = artifact, 2 = trade good
+        U8("use", 0x1f),
+        ENDFIELD
+    };
+    static const DATAFIELD stis[] =
+    {
+        STR("name", 0x00, 0x18),
+        U16("value", 0x18),
+        U8("use", 0x1a),
+        ENDFIELD
+    };
+    static const DATAFIELD traders[] =
+    {
+        STR("name", 0x00, 0x10),
+        U8("techlevel", 0x13),
+        U8("density", 0x14),
+        U8("economy", 0x15),
+        U8("attitude", 0x16),
+        HUFF("analysis", 0x17),
+        HUFF("greeting", 0x1a),
+        U8("sell1", 0x1d),
+        U8("sell1flag", 0x1e),
+        U8("sell2", 0x1f),
+        U8("sell3", 0x20),
+        U8("buy1", 0x21),
+        U8("buy1flag", 0x22),
+        U8("buy2", 0x23),
+        U8("d24", 0x24),
+        U16("d25", 0x25),
+        U16("d27", 0x27),
+        U8("d29", 0x29),
+        U8("edl", 0x2a),
+        U8("creature1", 0x2b),
+        U8("creature2", 0x2c),
+        U8("creature3", 0x2d),
+        U8("stock1", 0x2e),
+        U8("stock2", 0x2f),
+        U8("stock3", 0x30),
+        U8("restocked", 0x31),
+        ENDFIELD
+    };
+    static const DATAFIELD creatures[] =
+    {
+        STR("name", 0x00, 0x14),
+        U16("value", 0x14),
+        U8("use", 0x16),
+        HUFF("description", 0x17),
+        U8("icon", 0x1a),
+        U8("flags", 0x1b),
+        U8("quantity", 0x1c),
+        U16("damage", 0x1d),
+        HUFF("behavior", 0x1f),
+        ENDFIELD
+    };
+    static const DATAFIELD ecosystems[] =
+    {
+        BYTES("creatures", 0x00, 7),
+        BYTES("chances", 0x07, 7),
+        ENDFIELD
+    };
+    static const DATAFIELD trademaps[] =
+    {
+        STR("name", 0x00, 0x12),
+        U8("nlegs", 0x12),
+        WORDS("legs", 0x14, 24), // x1, y1, x2, y2 per leg
+        STR("labels", 0x44, 12), // two characters per stop
+        SWORDS("labeloffsets", 0x50, 12), // x, y per stop
+        BYTES("traders", 0x68, 6),
+        BYTES("artifacts", 0x6e, 6),
+        ENDFIELD
+    };
+    static const DATAFIELD crewmembers[] =
+    {
+        CSTR("name", 0x00, 8),
+        BYTES("skills", 0x08, 5), // science, navigation, engineering, communications, medicine
+        BYTES("maxskills", 0x0d, 5),
+        U8("learnrate", 0x12),
+        U8("durability", 0x13),
+        ENDFIELD
+    };
+    static const DATAFIELD pstats[] =
+    {
+        STR("type", 0x00, 9),
+        U8("height", 0x09), // tenths of a meter
+        U8("weight", 0x0a), // kilograms
+        ENDFIELD
+    };
+    static const DATAFIELD regions[] =
+    {
+        U16("d02", 0x02),
+        PHRASE("name", 0x04),
+        BYTES("d07", 0x07, 8),
+        BYTES("d0f", 0x0f, 4),
+        BYTES("d13", 0x13, 8),
+        U8("d1b", 0x1b),
+        ENDFIELD
+    };
+    static const DATAFIELD buttons[] =
+    {
+        STR("button1", 0x00, 12),
+        STR("button2", 0x0c, 12),
+        STR("button3", 0x18, 12),
+        STR("button4", 0x24, 12),
+        STR("button5", 0x30, 12),
+        STR("button6", 0x3c, 12),
+        U8("nbuttons", 0x48),
+        ENDFIELD
+    };
+
+    ExtractPlanets(fp, 0x20);
+    ExtractColorMap(fp, 0x74);
+    ExtractCompounds(fp, 0x1e);
+    ExtractTable(fp, 0x1a, "ELEMENTENTRY", "elements", elements);
+    ExtractVessels(fp, 0x19);
+    ExtractTable(fp, 0x1c, "ARTIFACTENTRY", "artifacts", artifacts);
+    ExtractTable(fp, 0x09, "STISENTRY", "stis", stis);
+    ExtractTable(fp, 0x15, "TRADERENTRY", "traders", traders);
+    ExtractTable(fp, 0x44, "CREATUREENTRY", "creatures", creatures);
+    ExtractTable(fp, 0x59, "ECOSYSTEMENTRY", "ecosystems", ecosystems);
+    ExtractTable(fp, 0x28, "TRADEMAPENTRY", "trademaps", trademaps);
+    ExtractTable(fp, 0x10, "CREWMEMBERENTRY", "crewmembers", crewmembers);
+    ExtractTable(fp, 0x87, "PSTATSENTRY", "pstats", pstats);
+    ExtractTable(fp, 0x43, "REGIONENTRY", "regions", regions);
+    ExtractTable(fp, 0x3a, "BUTTONENTRY", "buttons", buttons);
+    ExtractTextRecords(fp, 0x41, "ICONNAME", 0);
+}
+#endif
 
 void ExtractDataFile(const char* filename)
 {
@@ -640,12 +852,7 @@ void ExtractDataFile(const char* filename)
     //ExtractTextRecords(fp, 0x45, "PHAZES", 0);
 
 #else
-    //ExtractPlanets(fp, 0x20);
-    //ExtractTextRecords(fp, 0x09, "STIS", 0);
-    //ExtractTextRecords(fp, 0x15, "TRADERS", 0);
-    //ExtractTextRecords(fp, 0x1e, "COMPOUNDS", 0);
-    //ExtractTextRecords(fp, 0x28, "TRADEMAP", 0);
-    // Nebula???
+    ExtractStarflt2Tables(fp);
 #endif
 
     fprintf(fp, "#endif\n");
