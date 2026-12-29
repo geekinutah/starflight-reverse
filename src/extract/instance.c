@@ -236,7 +236,7 @@ void ExtractStrings(const char* filenameh)
 
   unsigned int a = initaddress;
 
-  fprintf(fp, "typedef struct { int offset; char* string } STRINGENTRY;\n\n");
+  fprintf(fp, "typedef struct { int offset; char* string; } STRINGENTRY;\n\n");
   fprintf(fp, "STRINGENTRY strings[]=\n{\n");
 
   do
@@ -254,14 +254,14 @@ void ExtractStrings(const char* filenameh)
         fprintf(fp, "%c", starb[a+12+i]);
       }
     }
-    fprintf(fp, "\"}\n");
+    fprintf(fp, "\"},\n");
 
     a = next;
   } while (a != initaddress);
 
   fprintf(fp, "  { .offset=-1, .string=NULL}\n");
   fprintf(fp, "};\n");
-
+  fclose(fp);
 }
 
 void LoadSTARB()
