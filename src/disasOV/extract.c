@@ -569,16 +569,14 @@ void ExtractDataFile(const char* filename)
 char* ExtractString(int offset, int ovidx)
 {
   static char str[257];
-  int class   = STARB[offset+0x9];
-  int species = STARB[offset+0xa];
-  int size = STARB[offset+11];
+  if (offset < 0x1000 || offset > (int)sizeof(STARB) - 12) return NULL;
 
-  if (offset < 0x1000) return NULL;
+  int class = STARB[offset+0x9];
+  int size = STARB[offset+11];
   if (class != 0x30) return NULL;
+  if (offset + 12 + size > (int)sizeof(STARB)) return NULL;
 
   memcpy(str, &STARB[offset+12], size);
   str[size] = 0;
   return str;
-
-  return NULL;
 }
