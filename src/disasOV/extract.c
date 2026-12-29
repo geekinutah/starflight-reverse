@@ -182,7 +182,7 @@ unsigned char* Extract(int fileidx, int *size)
     return &filedata[start];
 }
 
-char* ExtractRecord(int fileidx, int recordidx)
+unsigned char* ExtractRecord(int fileidx, int recordidx)
 {
     DIRENTRY *de = GetDirByIdx(fileidx);
     //printf("de blocksize=%i start=0x%04x\n", de->blocksize, de->start);
@@ -307,7 +307,7 @@ void ExtractTextRecords(FILE *fp, int idx, const char *label, int containslength
 
     for(int i=0; i<de->nblocks; i++)
     {
-        char* buf = ExtractRecord(de->idx, i);
+        unsigned char* buf = ExtractRecord(de->idx, i);
         if (containslength)
         {
             int n = buf[0];
@@ -335,7 +335,7 @@ void ExtractElements(FILE *fp, int idx)
 
     for(int i=0; i<de->nblocks; i++)
     {
-        char* buf = ExtractRecord(de->idx, i);
+        unsigned char* buf = ExtractRecord(de->idx, i);
         fprintf(fp, "  \"");
         for(int j=0; j<16; j++)
             fprintf(fp, "%c", buf[j]);
@@ -367,39 +367,122 @@ void ExtractCompounds(FILE *fp, int idx)
     fprintf(fp, "};\n\n");
 }
 
-void ExtractPlanets(FILE *fp, int idx)
+// One field of a fixed-size data record. Offsets and sizes match the
+// LoadDataType declarations in the generated code.
+typedef enum { F_UINT, F_HEX, F_STRING, F_BYTES } FIELDKIND;
+
+typedef struct
 {
-    fprintf(fp, "typedef struct { int idx; int d1, surftype, mass, lseed, tseed, d8, min, d2, d3, element1, element2, element1, coldest, warmest, atmoactivity, atmodensity, d7; } PLANETENTRY;\n");
+    const char *name;
+    int offset;
+    int size;
+    FIELDKIND kind;
+} DATAFIELD;
 
-    fprintf(fp, "\nPLANETENTRY planets[]=\n{\n");
+#define U8(name, off)   { name, off, 1, F_UINT }
+#define U16(name, off)  { name, off, 2, F_UINT }
+#define HEX(name, off, size) { name, off, size, F_HEX }
+#define STR(name, off, size) { name, off, size, F_STRING }
+#define BYTES(name, off, size) { name, off, size, F_BYTES }
+#define ENDFIELD { NULL, 0, 0, F_UINT }
 
+void WriteCString(FILE *fp, const unsigned char *buf, int size)
+{
+    fputc('"', fp);
+    for(int i=0; i<size; i++)
+    {
+        unsigned char c = buf[i];
+        if (c == '"' || c == '\\') fprintf(fp, "\\%c", c);
+        else if (c == '?') fprintf(fp, "\\?");
+        else if (c >= 0x20 && c < 0x7f) fputc(c, fp);
+        else fprintf(fp, "\\%03o", c);
+    }
+    fputc('"', fp);
+}
+
+void ExtractTable(FILE *fp, int idx, const char *type, const char *name, const DATAFIELD *fields)
+{
     DIRENTRY *de = GetDirByIdx(idx);
+    if (de == NULL || de->blocksize == 0 || de->nblocks == 0)
+    {
+        fprintf(stderr, "Error: directory entry 0x%02x has no records\n", idx);
+        exit(1);
+    }
+
+    fprintf(fp, "// %s, %i records of %i bytes\n", GetDirNameByIdx(idx), de->nblocks, de->blocksize);
+    fprintf(fp, "typedef struct\n{\n  int idx;\n");
+    for(const DATAFIELD *f=fields; f->name != NULL; f++)
+    {
+        if (f->offset + f->size > de->blocksize)
+        {
+            fprintf(stderr, "Error: field %s.%s is outside its record\n", type, f->name);
+            exit(1);
+        }
+        switch(f->kind)
+        {
+            case F_STRING: fprintf(fp, "  char *%s;", f->name); break;
+            case F_BYTES:  fprintf(fp, "  unsigned char %s[%i];", f->name, f->size); break;
+            default:       fprintf(fp, "  int %s;", f->name); break;
+        }
+        fprintf(fp, " // 0x%02x, %i byte%s\n", f->offset, f->size, f->size == 1 ? "" : "s");
+    }
+    fprintf(fp, "} %s;\n\n", type);
+
+    fprintf(fp, "%s %s[]=\n{\n", type, name);
     for(int i=0; i<de->nblocks; i++)
     {
-        unsigned char* buf = ExtractRecord(idx, i);
-        fprintf(fp, "  {.idx=%2i, .d1=%2i, .surftype=%2i, .mass=%4i, .lseed=%3i, .d8=%5i, .tseed=0x%04x, .d8=%3i, .min=%3i, .d2=%3i, .d3=%3i, .element1=%2i, .element2=%2i, .element3=%2i, .coldest=%2i, .warmest=%2i, .atmoactivity=%2i, .atmodensity=%2i, .d7=%2i},\n",
-        i,
-        buf[0x0],
-        buf[0x1], // surftype
-        buf[0x2] + (buf[0x3]<<8), // mass
-        buf[0x4],               // life or lseed
-        buf[0x5] + (buf[0x6]<<8),
-        buf[0x7] + (buf[0x8]<<8), // tseed
-        buf[0x9],  // min
-        buf[0xa],
-        buf[0xb],
-        buf[0xc],
-        buf[0xd],
-        buf[0xe],
-        buf[0xf], // coldest
-        buf[0x10], // warmest
-        buf[0x11] + (buf[0x12]<<8), // atmo.activity
-        buf[0x13], // atmo.density
-        buf[0x14],
-        buf[0x15]
-        );
+        unsigned char *buf = ExtractRecord(idx, i);
+        fprintf(fp, "  {.idx=%2i", i);
+        for(const DATAFIELD *f=fields; f->name != NULL; f++)
+        {
+            const unsigned char *p = buf + f->offset;
+            fprintf(fp, ", .%s=", f->name);
+            if (f->kind == F_STRING)
+            {
+                WriteCString(fp, p, f->size);
+            } else if (f->kind == F_BYTES)
+            {
+                fputc('{', fp);
+                for(int j=0; j<f->size; j++) fprintf(fp, j ? ", 0x%02x" : "0x%02x", p[j]);
+                fputc('}', fp);
+            } else
+            {
+                int v = 0;
+                for(int j=0; j<f->size; j++) v |= p[j] << (8*j);
+                if (f->kind == F_HEX) fprintf(fp, "0x%0*x", f->size*2, v);
+                else fprintf(fp, "%*i", f->size == 1 ? 3 : 5, v);
+            }
+        }
+        fprintf(fp, "},\n");
     }
     fprintf(fp, "};\n\n");
+}
+
+void ExtractPlanets(FILE *fp, int idx)
+{
+    static const DATAFIELD fields[] =
+    {
+        U8("massclass", 0x00),
+        U8("surftype", 0x01),
+        U16("mass", 0x02),
+        U8("lseed", 0x04),
+        HEX("bioseed", 0x05, 2),
+        HEX("tseed", 0x07, 2),
+        U8("min", 0x09),
+        U8("ancientruins", 0x0a),
+        U8("recentruins", 0x0b),
+        U8("element1", 0x0c),
+        U8("element2", 0x0d),
+        U8("element3", 0x0e),
+        U8("warmest", 0x0f),
+        U8("coldest", 0x10),
+        U16("atmoactivity", 0x11),
+        U8("atmodensity", 0x13),
+        U8("narrowest", 0x14),
+        U8("flattest", 0x15),
+        ENDFIELD
+    };
+    ExtractTable(fp, idx, "PLANETENTRY", "planets", fields);
 }
 
 void ExtractColorMap(FILE *fp, int idx)
