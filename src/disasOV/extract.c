@@ -386,6 +386,8 @@ typedef struct
 #define BYTES(name, off, size) { name, off, size, F_BYTES }
 #define ENDFIELD { NULL, 0, 0, F_UINT }
 
+// Write `size` bytes as a valid C string literal, escaping quotes, backslashes,
+// question marks (to avoid C trigraphs), and non-printable bytes.
 void WriteCString(FILE *fp, const unsigned char *buf, int size)
 {
     fputc('"', fp);
@@ -400,6 +402,8 @@ void WriteCString(FILE *fp, const unsigned char *buf, int size)
     fputc('"', fp);
 }
 
+// Emit a C struct typedef and initialized array for fixed-size records in
+// directory file `idx`, driven by the declarative `fields` schema above.
 void ExtractTable(FILE *fp, int idx, const char *type, const char *name, const DATAFIELD *fields)
 {
     DIRENTRY *de = GetDirByIdx(idx);
@@ -458,6 +462,7 @@ void ExtractTable(FILE *fp, int idx, const char *type, const char *name, const D
     fprintf(fp, "};\n\n");
 }
 
+// File 0x20 (PLANET): 22-byte planet-type templates indexed by planet species.
 void ExtractPlanets(FILE *fp, int idx)
 {
     static const DATAFIELD fields[] =
@@ -542,6 +547,8 @@ void ExtractEarthMap(FILE *fp, int idx)
     fprintf(fp, "};\n\n");
 }
 
+// File 0x19 (VESSEL): ship-class templates (hull, armor, shields, weapons,
+// salvage minerals, and the 42-byte scan shape table at 0x1d).
 void ExtractVessels(FILE *fp, int idx)
 {
     static const DATAFIELD fields[] =
@@ -645,6 +652,8 @@ void ExtractDataFile(const char* filename)
     fclose(fp);
 }
 
+// Read an uncompressed STRING instance (class 0x30) from STARB.
+// Instance layout: 12-byte header (+0x09 class, +0x0b length) + text at +0x0c.
 char* ExtractString(int offset, int ovidx)
 {
   static char str[257];

@@ -6,9 +6,9 @@
 #include"../disasOV/global.h"
 #include"../../starflt1-out/data/instance.h"
 
-char* GetInstanceEntry(int offset)
+unsigned char* GetInstanceEntry(int offset)
 {
-  static char buf[512];
+  static unsigned char buf[512];
   FILE *file = fopen(FILESTARB, "rb");
   if (file == NULL)
   {

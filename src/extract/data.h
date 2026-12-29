@@ -5,7 +5,8 @@
 // it is not part of fract-ov, but a combination of instance and adata content
 typedef struct { int x, y, orbit, species, seed; } PLANET;
 
-// PLANET, 61 records of 22 bytes
+// Starflight 1 PLANET table (file 0x20, 61 records of 22 bytes).
+// Matches the layout emitted by ExtractPlanets() in src/disasOV/extract.c.
 typedef struct
 {
   int idx;

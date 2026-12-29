@@ -40,6 +40,7 @@ char* GetColorMap(int idx)
   //char* palette = &cmap[10][0];
 }
 
+// Ensure OUTDIR/maps exists before opening a planet map image for writing.
 FILE* OpenImage(const char *filename)
 {
     if (mkdir(OUTDIR"/maps", 0777) != 0 && errno != EEXIST)
