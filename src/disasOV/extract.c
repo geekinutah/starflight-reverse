@@ -544,40 +544,36 @@ void ExtractEarthMap(FILE *fp, int idx)
 
 void ExtractVessels(FILE *fp, int idx)
 {
-fprintf(fp, "typedef struct { int idx; int d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, d15; } VESSELENTRY;\n");
-
-fprintf(fp, "\n//not complete\n");
-fprintf(fp, "VESSELENTRY vessels[]=\n{\n");
-
-DIRENTRY *de = GetDirByIdx(idx);
-for(int i=0; i<de->nblocks; i++)
-{
-    unsigned char* buf = ExtractRecord(idx, i);
-    fprintf(fp, "  {.idx=%2i, .d1=%2i, .d2=%2i, .d3=%3i, .d4=%2i, .d5=%5i, .d6=%2i, .d7=%5i, .d8=%5i, .d9=%2i, .d10=%2i, .d11=%2i, .d12=%2i, .element1=%2i, .element2=%2i, .element3=%2i, .d16=%4i, .d17=%3i},\n",
-    i,
-    buf[0x0],
-    buf[0x4],
-    buf[0x5],
-    buf[0x6],
-    buf[0x7] + (buf[0x8]<<8),
-    buf[0xb],
-    buf[0xc] + (buf[0xd]<<8),
-    buf[0xe] + (buf[0xf]<<8),
-    buf[0x10],
-    buf[0x12],
-    buf[0x13],
-    buf[0x14],
-    buf[0x15], // element1
-    buf[0x16], // element2
-    buf[0x17], // element3
-    buf[0x18],
-    buf[0x1c]
-    );
+    static const DATAFIELD fields[] =
+    {
+        U8("originator", 0x00),
+        HEX("image", 0x01, 3),
+        U8("type", 0x04),
+        U8("strength", 0x05),
+        U8("mobility", 0x06),
+        U16("mass", 0x07),
+        U16("d09", 0x09),
+        U8("firerate", 0x0b),
+        U16("armor", 0x0c),
+        U16("shields", 0x0e),
+        U8("d10", 0x10),
+        U8("d11", 0x11),
+        U8("laser", 0x12),
+        U8("missile", 0x13),
+        U8("plasma", 0x14),
+        U8("element1", 0x15),
+        U8("element2", 0x16),
+        U8("element3", 0x17),
+        U8("enduriumqty", 0x18),
+        U8("element1qty", 0x19),
+        U8("element2qty", 0x1a),
+        U8("element3qty", 0x1b),
+        U8("hasicon", 0x1c),
+        BYTES("scan", 0x1d, 0x2a),
+        ENDFIELD
+    };
+    ExtractTable(fp, idx, "VESSELENTRY", "vessels", fields);
 }
-fprintf(fp, "};\n\n");
-
-}
-
 
 void ExtractDataFile(const char* filename)
 {
